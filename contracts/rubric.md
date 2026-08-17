@@ -95,18 +95,46 @@ strip it.
 Stop at the first step that fails and record how far you got. Later steps assume
 earlier ones worked.
 
-1. List every playlist owned by the account, with track counts.
-2. Dump all tracks from the largest playlist, with artist and `added_at`.
-3. Create `zz-mcp-eval-<candidate>`; add 5 specific tracks **by URI in a
-   specified order**; read back and verify the order is exactly as specified.
-4. Move tracks 10–14 to position 0. Verify by reading back.
-5. Remove 2 specific tracks **by URI, not by position**. Verify by reading back.
+**Two different playlists are in play, and they never mix:**
 
-Steps 3–5 need at least 15 tracks in the scratch playlist. Use the same 15 URIs
-for every candidate — differences between candidates should come from the
-servers, not from the test data. The shared fixture lives at
-`evals/fixture_tracks.txt` (created in Phase 2 by the first agent to need it;
-every later agent reuses that file rather than choosing its own tracks).
+- Steps 1–2 are **reads against the real library**. Nothing is written. This is
+  where pagination either works or silently lies.
+- Steps 3–6 are **writes against a scratch playlist that starts empty**. It is
+  populated only with the shared fixture tracks below. Nothing from the real
+  library is ever copied into it, and no real playlist is ever written to.
+
+| Step | Target | Operation |
+|------|--------|-----------|
+| 1 | real library | List every playlist owned by the account, with track counts. |
+| 2 | real, largest playlist | Dump **all** tracks, with artist and `added_at`. Read-only. Compare the count to `tracks.total`. |
+| 3 | scratch (empty) | Create `zz-mcp-eval-<candidate>`. Add fixture tracks 1–5 **by URI in that exact order**. Read back; the order must match exactly. |
+| 4 | scratch (5 tracks) | Add fixture tracks 6–15 to reach 15. This step exists to make step 5 possible; it is not itself graded, but note any failure. |
+| 5 | scratch (15 tracks) | Move tracks 10–14 to position 0. Verify by reading back. |
+| 6 | scratch (15 tracks) | Remove 2 specific tracks **by URI, not by position**. Verify by reading back. |
+
+Step 2's count is the number Phase 3 cross-validates against `export.py`. Record
+it exactly, alongside the playlist's `tracks.total` as the server reported it.
+
+### The shared fixture
+
+Steps 3–6 need 15 tracks, and every candidate uses **the same 15 URIs** —
+differences between candidates must come from the servers, not from the test
+data. They are ordinary catalog tracks chosen for convenience; their identity
+does not matter, only that they are identical across evaluations and that none
+is a local file.
+
+The fixture lives at `evals/fixture_tracks.txt`, one `spotify:track:...` URI per
+line, in fixture order. The first Lane A agent to need it creates it; every
+later agent **reads that file** rather than picking its own tracks. An agent
+that cannot find the file waits for it rather than inventing a substitute.
+
+### Scratch playlist hygiene
+
+One scratch playlist per candidate, named `zz-mcp-eval-<candidate>`, created by
+that candidate's agent and used by no one else. Two agents sharing a scratch
+playlist would clobber each other through `snapshot_id` exactly the way the
+concurrency constraint warns about. Leave the playlists in place when done —
+they are the evidence, and Phase 3 may want to re-read them.
 
 ## Token measurement protocol
 
@@ -120,7 +148,13 @@ Comparable numbers require an identical procedure:
    enabled, and say what you selected.
 
 The baseline for comparison is this project's own `track_record` TSV projection,
-which targets ~15 tokens per track.
+measured at **~32 tokens per track** on realistic data. A full Spotify track
+object runs ~150. A server landing near 32 is doing real projection work; one
+near 150 is handing back raw objects, whatever its README says.
+
+Use the **real largest playlist** for this measurement, not the 15-track
+scratch playlist — a short read is dominated by envelope overhead and gives a
+per-track figure that does not generalize.
 
 ## Scope check — a hard gate, not a criterion
 
@@ -176,11 +210,15 @@ blank — `N/T` (not tested, with reason) is an acceptable value; silence is not
 
 | Step | Result | Evidence |
 |------|--------|----------|
-| 1 list playlists      | | |
-| 2 dump largest        | | |
-| 3 add 5 by URI, order | | |
-| 4 move 10-14 to 0     | | |
-| 5 remove 2 by URI     | | |
+| 1 list playlists         | | |
+| 2 dump largest (read)    | | |
+| 3 add 5 by URI, in order | | |
+| 4 top up to 15           | | |
+| 5 move 10-14 to 0        | | |
+| 6 remove 2 by URI        | | |
+
+- Largest playlist: name ____ / server-reported count ____ / `tracks.total` ____
+- Scratch playlist: `zz-mcp-eval-____` (id ____)
 
 ## Token measurement
 
